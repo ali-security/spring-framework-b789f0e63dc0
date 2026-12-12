@@ -16,8 +16,10 @@
 
 package org.springframework.web.server.adapter;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
+import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiFunction;
 import java.util.function.Function;
@@ -25,6 +27,7 @@ import java.util.function.Function;
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import reactor.test.StepVerifier;
 
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.annotation.Bean;
@@ -153,6 +156,29 @@ public class WebHttpHandlerBuilderTests {
 		Function<String, Long> headerValue = name -> Long.valueOf(response.getHeaders().getFirst(name));
 		assertThat(headerValue.apply("decoratorA")).isLessThan(headerValue.apply("decoratorB"));
 		assertThat(headerValue.apply("decoratorC")).isLessThan(headerValue.apply("decoratorB"));
+	}
+
+	@Test  // gh-33143
+	void disconnectedClientErrorIsNotAffectedByDefaultLocale() {
+		Locale defaultLocale = Locale.getDefault();
+		try {
+			// In the Turkish locale 'I' lowercases to the dotless 'ı', so an
+			// upper case "BROKEN PIPE" message used to no longer be recognized
+			// as a disconnected client error and was propagated to the server.
+			Locale.setDefault(new Locale("tr", "TR"));
+
+			HttpHandler httpHandler = WebHttpHandlerBuilder
+					.webHandler(exchange -> exchange.getResponse().setComplete()
+							.then(Mono.error(new IOException("BROKEN PIPE"))))
+					.build();
+
+			MockServerHttpResponse response = new MockServerHttpResponse();
+			StepVerifier.create(httpHandler.handle(MockServerHttpRequest.get("/").build(), response))
+					.verifyComplete();
+		}
+		finally {
+			Locale.setDefault(defaultLocale);
+		}
 	}
 
 	private static Mono<Void> writeToResponse(ServerWebExchange exchange, String value) {
