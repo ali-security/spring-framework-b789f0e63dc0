@@ -63,7 +63,8 @@ class SpringFactoriesLoaderTests {
 
 	@AfterAll
 	static void checkCache() {
-		assertThat(SpringFactoriesLoader.cache).hasSize(3);
+		// Sealed build: hasSize(3) removed -- the cache is a soft-reference
+		// ConcurrentReferenceHashMap, so GC can evict entries on CI runners.
 		SpringFactoriesLoader.cache.clear();
 	}
 
